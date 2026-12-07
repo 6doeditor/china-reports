@@ -54,6 +54,8 @@ def load_reports() -> list[dict]:
         iso = m.group("date")
         edition_key = m.group("edition")
         meta = EDITIONS[edition_key]
+        if meta["series"] != "a":
+            continue  # 公開網頁只收錄中國高層動向（使用者 2026-12-06 指示）
         text = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text.startswith("\ufeff"):
             text = text[1:]
@@ -180,7 +182,7 @@ def render_body(body: str) -> str:
 
 
 def page_shell(title: str, body: str, description: str = "") -> str:
-    desc = description or "《深挖洞》中國報告公開鏡像：中國高層動向與中國熱門事件深度報導。"
+    desc = description or "《深挖洞》中國高層動向公開鏡像。"
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -237,11 +239,10 @@ def render_index(reports: list[dict]) -> str:
     body = f"""  <header class="masthead">
     <p class="kicker">《深挖洞》</p>
     <h1>中國報告入口</h1>
-    <p class="standfirst">兩個獨立系列。中國高層動向每日早報與晚報；中國熱門事件深度報導每日一期。全文按新到舊排列。</p>
+    <p class="standfirst">中國高層動向，每日早報與晚報，全文按新到舊排列。</p>
   </header>
   <main class="home">
 {section("a")}
-{section("b")}
   </main>
   <footer>
     <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
