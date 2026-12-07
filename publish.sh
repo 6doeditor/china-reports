@@ -15,7 +15,7 @@ if [ ! -d .git ]; then
 fi
 
 git add -- index.html styles.css .nojekyll README.md build.py publish.sh
-git add -- 20*-*-*.html
+git add -A -- .
 
 if git diff --cached --quiet; then
   echo "沒有變更，不必提交。網站已是最新。"
