@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Regenerate the static 中國報告入口 site from report text files."""
+"""Regenerate a latest-only static site from report text files.
+
+This file is used by both public mirrors. Set SITE_KIND below:
+  leadership — 中國報告入口（只顯示最新一期中國高層動向）
+  hot        — 中國熱門事件深度報導（只顯示最新一期熱門事件）
+Source .txt files in /workspace/china-leadership-reports/ are never modified.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +17,35 @@ from pathlib import Path
 
 REPORT_DIR = Path("/workspace/china-leadership-reports")
 SITE_DIR = Path(__file__).resolve().parent
+
+# --- site config (edit this block per repo) ---
+SITE_KIND = "leadership"
+# ----------------------------------------------
+
+if SITE_KIND == "leadership":
+    SITE_TITLE = "中國報告入口"
+    SERIES_FILTER = "a"
+    SERIES_HEADING = "最新一期 中國高層動向"
+    STANDFIRST = "本站只刊登最新一期中國高層動向。"
+    DEFAULT_DESC = "《深挖洞》中國高層動向公開鏡像，只刊登最新一期。"
+    HOME_HREF_LABEL = "中國報告入口"
+    PAGES_URL = "https://6doeditor.github.io/china-reports/"
+    CROSS_URL = "https://6doeditor.github.io/china-hot-events/"
+    CROSS_LABEL = "中國熱門事件深度報導"
+elif SITE_KIND == "hot":
+    SITE_TITLE = "中國熱門事件深度報導"
+    SERIES_FILTER = "b"
+    SERIES_HEADING = "最新一期 中國熱門事件深度報導"
+    STANDFIRST = "本站只刊登最新一期中國熱門事件深度報導。"
+    DEFAULT_DESC = "《深挖洞》中國熱門事件深度報導公開鏡像，只刊登最新一期。"
+    HOME_HREF_LABEL = "中國熱門事件深度報導"
+    PAGES_URL = "https://6doeditor.github.io/china-hot-events/"
+    CROSS_URL = "https://6doeditor.github.io/china-reports/"
+    CROSS_LABEL = "中國報告入口"
+else:
+    raise SystemExit(f"未知 SITE_KIND：{SITE_KIND}")
+
+LATEST_ONLY = True
 
 EDITIONS = {
     "早報": {"slug": "am", "label": "早報", "series": "a", "rank": 1},
@@ -54,8 +89,8 @@ def load_reports() -> list[dict]:
         iso = m.group("date")
         edition_key = m.group("edition")
         meta = EDITIONS[edition_key]
-        if meta["series"] != "a":
-            continue  # 公開網頁只收錄中國高層動向（使用者 2026-12-06 指示）
+        if meta["series"] != SERIES_FILTER:
+            continue
         text = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text.startswith("\ufeff"):
             text = text[1:]
@@ -76,6 +111,8 @@ def load_reports() -> list[dict]:
             }
         )
     reports.sort(key=lambda r: (r["iso"], r["rank"]), reverse=True)
+    if LATEST_ONLY and reports:
+        reports = reports[:1]
     return reports
 
 
@@ -106,7 +143,6 @@ def split_title_lede(text: str, iso: str, edition_key: str, meta: dict) -> tuple
         i = _skip_blank(lines, i + 1)
     i = take_title(i)
     i = _skip_blank(lines, i)
-    # A canonical title may be followed by the canvas marker and a richer title
     if i < len(lines) and _is_marker(lines[i]):
         i = _skip_blank(lines, i + 1)
         i = take_title(i)
@@ -123,7 +159,6 @@ def split_title_lede(text: str, iso: str, edition_key: str, meta: dict) -> tuple
         if candidate.startswith("（資料截至") or candidate.startswith("【本期") or candidate.startswith("【相較"):
             break
         if candidate.startswith("## "):
-            # Topical heading used as a standfirst, e.g. 12/4 早報
             if not lede_parts and not candidate.startswith("## 一") and "選題熱度" not in candidate and "記者" not in candidate:
                 lede_parts.append(candidate[3:].strip())
                 i += 1
@@ -132,7 +167,6 @@ def split_title_lede(text: str, iso: str, edition_key: str, meta: dict) -> tuple
             break
         lede_parts.append(candidate)
         i += 1
-        # Keep a following parenthetical 附 line with the lede
         nxt = _skip_blank(lines, i)
         if nxt < len(lines) and lines[nxt].strip().startswith("（附"):
             lede_parts.append(lines[nxt].strip())
@@ -182,7 +216,7 @@ def render_body(body: str) -> str:
 
 
 def page_shell(title: str, body: str, description: str = "") -> str:
-    desc = description or "《深挖洞》中國高層動向公開鏡像。"
+    desc = description or DEFAULT_DESC
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -202,66 +236,64 @@ def page_shell(title: str, body: str, description: str = "") -> str:
 """
 
 
+def excerpt_of(r: dict) -> str:
+    excerpt = r["lede"] or ""
+    if not excerpt:
+        for raw in r["body"].split("\n"):
+            s = raw.strip()
+            if not s or s.startswith("#") or s.startswith("（資料截至"):
+                continue
+            excerpt = s
+            break
+    if len(excerpt) > 120:
+        excerpt = excerpt[:117] + "…"
+    return excerpt
+
+
+def cross_link_html() -> str:
+    return f'<p class="cross-link"><a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></p>'
+
+
 def render_index(reports: list[dict]) -> str:
-    def section(series: str) -> str:
-        items = [r for r in reports if r["series"] == series]
-        lis = []
-        for r in items:
-            excerpt = r["lede"] or ""
-            if not excerpt:
-                # first non-heading paragraph as a short cue, not a substitute lede
-                for raw in r["body"].split("\n"):
-                    s = raw.strip()
-                    if not s or s.startswith("#") or s.startswith("（資料截至"):
-                        continue
-                    excerpt = s
-                    break
-            if len(excerpt) > 120:
-                excerpt = excerpt[:117] + "…"
-            lede_html = f'<p class="excerpt">{html.escape(excerpt)}</p>' if excerpt else ""
-            lis.append(
-                f"""        <li>
+    lis = []
+    for r in reports:
+        excerpt = excerpt_of(r)
+        lede_html = f'<p class="excerpt">{html.escape(excerpt)}</p>' if excerpt else ""
+        lis.append(
+            f"""        <li>
           <a href="{html.escape(r["filename"])}">
             <div class="meta"><time datetime="{r["iso"]}">{display_date(r["iso"])} {weekday_zh(r["iso"])}</time><span class="edition">{html.escape(r["edition"])}</span></div>
             <h3>{html.escape(r["title"])}</h3>
             {lede_html}
           </a>
         </li>"""
-            )
-        return f"""    <section class="series" id="series-{series}">
-      <h2>{SERIES_NAME[series]}</h2>
-      <p class="count">共 {len(items)} 期，新到舊。</p>
+        )
+    body = f"""  <header class="masthead">
+    <p class="kicker">《深挖洞》</p>
+    <h1>{html.escape(SITE_TITLE)}</h1>
+    <p class="standfirst">{html.escape(STANDFIRST)}</p>
+  </header>
+  <main class="home">
+    <section class="series" id="latest">
+      <h2>{html.escape(SERIES_HEADING)}</h2>
       <ul class="issues">
 {chr(10).join(lis)}
       </ul>
-    </section>"""
-
-    body = f"""  <header class="masthead">
-    <p class="kicker">《深挖洞》</p>
-    <h1>中國報告入口</h1>
-    <p class="standfirst">中國高層動向，每日早報與晚報，全文按新到舊排列。</p>
-  </header>
-  <main class="home">
-{section("a")}
+    </section>
   </main>
   <footer>
     <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
+    {cross_link_html()}
   </footer>
 """
-    return page_shell("中國報告入口", body)
+    return page_shell(SITE_TITLE, body)
 
 
-def render_issue(report: dict, prev_r: dict | None, next_r: dict | None) -> str:
-    """prev_r = newer, next_r = older, within the same series."""
-    nav_bits = ['<a href="index.html">返回中國報告入口</a>']
-    if prev_r:
-        nav_bits.append(f'<a href="{html.escape(prev_r["filename"])}" rel="prev">較新一期</a>')
-    if next_r:
-        nav_bits.append(f'<a href="{html.escape(next_r["filename"])}" rel="next">較舊一期</a>')
-    nav = " · ".join(nav_bits)
+def render_issue(report: dict) -> str:
+    nav = f'<a href="index.html">返回{html.escape(HOME_HREF_LABEL)}</a>'
     lede_html = f'<p class="standfirst">{html.escape(report["lede"])}</p>' if report["lede"] else ""
     body = f"""  <header class="masthead compact">
-    <p class="kicker"><a href="index.html">中國報告入口</a> · 《深挖洞》</p>
+    <p class="kicker"><a href="index.html">{html.escape(HOME_HREF_LABEL)}</a> · 《深挖洞》 · <a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></p>
     <p class="meta"><time datetime="{report["iso"]}">{display_date(report["iso"])} {weekday_zh(report["iso"])}</time><span class="edition">{html.escape(report["edition"])}</span><span class="series-name">{html.escape(SERIES_NAME[report["series"]])}</span></p>
     <h1>{html.escape(report["title"])}</h1>
     {lede_html}
@@ -271,13 +303,15 @@ def render_issue(report: dict, prev_r: dict | None, next_r: dict | None) -> str:
 {render_body(report["body"])}
     </article>
   </main>
-  <nav class="pager" aria-label="期數導覽">{nav}</nav>
+  <nav class="pager" aria-label="導覽">{nav} · <a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></nav>
   <footer>
     <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
+    {cross_link_html()}
   </footer>
 """
     desc = report["lede"] or report["title"]
     return page_shell(report["title"], body, desc)
+
 
 
 CSS = """/* 中國報告入口 — mobile-first, CJK reading */
@@ -422,7 +456,10 @@ footer {
   color: var(--muted);
   font-size: 0.82rem;
 }
-footer p { margin: 0; }
+footer p { margin: 0 0 0.35rem; }
+footer p:last-child { margin-bottom: 0; }
+.cross-link { margin-top: 0.85rem; font-size: 0.92rem; }
+.cross-link a { color: var(--link); }
 
 @media (max-width: 420px) {
   body { font-size: 16px; padding: 1rem 0.9rem 3rem; }
@@ -433,7 +470,7 @@ footer p { margin: 0; }
 
 def write_site(reports: list[dict]) -> list[Path]:
     written: list[Path] = []
-    # Remove previously generated issue pages so deleted reports disappear
+    # Drop previously generated issue pages so only the current latest remains
     for old in SITE_DIR.glob("20*-*-*.html"):
         old.unlink()
 
@@ -441,17 +478,10 @@ def write_site(reports: list[dict]) -> list[Path]:
     index_path.write_text(render_index(reports), encoding="utf-8")
     written.append(index_path)
 
-    by_series: dict[str, list[dict]] = {"a": [], "b": []}
     for r in reports:
-        by_series[r["series"]].append(r)
-
-    for series, items in by_series.items():
-        for i, r in enumerate(items):
-            newer = items[i - 1] if i > 0 else None
-            older = items[i + 1] if i + 1 < len(items) else None
-            path = SITE_DIR / r["filename"]
-            path.write_text(render_issue(r, newer, older), encoding="utf-8")
-            written.append(path)
+        path = SITE_DIR / r["filename"]
+        path.write_text(render_issue(r), encoding="utf-8")
+        written.append(path)
 
     css_path = SITE_DIR / "styles.css"
     css_path.write_text(CSS, encoding="utf-8")
@@ -466,12 +496,11 @@ def write_site(reports: list[dict]) -> list[Path]:
 def main() -> None:
     reports = load_reports()
     if not reports:
-        raise SystemExit(f"在 {REPORT_DIR} 沒有找到符合 YYYY-MM-DD-早報|午報|晚報|熱門事件.txt 的檔案")
+        raise SystemExit(f"在 {REPORT_DIR} 沒有找到符合條件的報告檔")
     written = write_site(reports)
-    print(f"已產生 {len(reports)} 期，寫入 {len(written)} 個檔案：")
+    print(f"{SITE_TITLE}：已產生 {len(reports)} 期（只保留最新一期），寫入 {len(written)} 個檔案：")
     for r in reports:
-        series = SERIES_NAME[r["series"]]
-        print(f"  {r['iso']} {r['edition']}  [{series}]  -> {r['filename']}")
+        print(f"  {r['iso']} {r['edition']}  [{SERIES_NAME[r['series']]}]  -> {r['filename']}")
 
 
 if __name__ == "__main__":

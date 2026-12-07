@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 從 /workspace/china-leadership-reports/ 重新產生靜態站並推送到 GitHub Pages。
+# 從 /workspace/china-leadership-reports/ 重新產生靜態站（只保留最新一期中國高層動向）並推送。
 # 用法：先把新一期的 .txt 放進該目錄，再執行本腳本。
 #   /workspace/china-reports-site/publish.sh
+# 來源 .txt 不會被修改或刪除。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +15,6 @@ if [ ! -d .git ]; then
   exit 1
 fi
 
-git add -- index.html styles.css .nojekyll README.md build.py publish.sh
 git add -A -- .
 
 if git diff --cached --quiet; then
