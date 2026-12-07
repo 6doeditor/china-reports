@@ -1,0 +1,148 @@
+/* 中國報告入口 — mobile-first, CJK reading */
+:root {
+  --bg: #f3efe6;
+  --paper: #fbf8f1;
+  --ink: #1c1914;
+  --muted: #5c574c;
+  --rule: #d5cdbb;
+  --accent: #8f1d1d;
+  --link: #7a1a1a;
+  --card: #fffcf6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161410;
+    --paper: #1c1914;
+    --ink: #f3eee4;
+    --muted: #b4ad9e;
+    --rule: #3a342c;
+    --accent: #e07070;
+    --link: #e88a8a;
+    --card: #221e18;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto;
+  max-width: 42rem;
+  padding: 1.25rem 1.15rem 3.5rem;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Noto Sans TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+  font-size: 17px;
+  line-height: 1.85;
+}
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { color: var(--accent); }
+.masthead { border-bottom: 3px solid var(--ink); padding-bottom: 1.25rem; margin-bottom: 1.75rem; }
+.masthead.compact { border-bottom-width: 2px; margin-bottom: 1.4rem; padding-bottom: 1rem; }
+.kicker {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  letter-spacing: 0.18em;
+  font-size: 0.82rem;
+  color: var(--accent);
+  margin: 0 0 0.35rem;
+}
+.kicker a { color: inherit; text-decoration: none; }
+h1 {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  font-weight: 700;
+  font-size: 1.85rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  margin: 0.15rem 0 0.7rem;
+}
+.masthead .standfirst, p.standfirst {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.98rem;
+  line-height: 1.7;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0 0 0.55rem;
+}
+.edition {
+  display: inline-block;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 0 0.4rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+}
+.series-name { color: var(--muted); }
+
+.series { margin-bottom: 2.4rem; }
+.series h2, article h2 {
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1.25rem;
+  letter-spacing: 0.06em;
+  margin: 0 0 0.3rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+}
+.series .count { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.9rem; }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues li { margin: 0 0 0.75rem; }
+.issues a {
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  padding: 0.85rem 1rem 0.95rem;
+  text-decoration: none;
+  color: inherit;
+}
+.issues a:hover { border-color: var(--accent); }
+.issues h3 {
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0 0 0.35rem;
+}
+.issues .excerpt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+article h2 { margin: 1.6rem 0 0.7rem; }
+article h3 {
+  font-size: 1.05rem;
+  margin: 1.2rem 0 0.5rem;
+  font-weight: 700;
+}
+article p {
+  margin: 0 0 0.95em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.pager {
+  margin: 2.2rem 0 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.95rem;
+}
+footer {
+  margin-top: 1.5rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+footer p { margin: 0; }
+
+@media (max-width: 420px) {
+  body { font-size: 16px; padding: 1rem 0.9rem 3rem; }
+  h1 { font-size: 1.55rem; }
+}

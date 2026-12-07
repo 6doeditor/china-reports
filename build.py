@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Regenerate the static 中國報告入口 site from report text files."""
+
+from __future__ import annotations
+
+import html
+import re
+from datetime import date
+from pathlib import Path
+
+REPORT_DIR = Path("/workspace/china-leadership-reports")
+SITE_DIR = Path(__file__).resolve().parent
+
+EDITIONS = {
+    "早報": {"slug": "am", "label": "早報", "series": "a", "rank": 1},
+    "午報": {"slug": "noon", "label": "午報", "series": "a", "rank": 2},
+    "晚報": {"slug": "pm", "label": "晚報", "series": "a", "rank": 3},
+    "熱門事件": {"slug": "hot", "label": "熱門事件", "series": "b", "rank": 0},
+}
+
+SERIES_NAME = {
+    "a": "中國高層動向",
+    "b": "中國熱門事件深度報導",
+}
+
+WEEKDAYS = "週一 週二 週三 週四 週五 週六 週日".split()
+
+FNAME_RE = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})-(?P<edition>早報|午報|晚報|熱門事件)\.txt$"
+)
+URL_RE = re.compile(r"https?://[^\s<>\"']+")
+TRAIL_PUNCT = ".,;:!?)]}>，。；：！？、」』》】）…—–-"
+
+
+def weekday_zh(iso: str) -> str:
+    y, m, d = (int(x) for x in iso.split("-"))
+    return WEEKDAYS[date(y, m, d).weekday()]
+
+
+def display_date(iso: str) -> str:
+    y, m, d = iso.split("-")
+    return f"{y}年{int(m)}月{int(d)}日"
+
+
+def load_reports() -> list[dict]:
+    reports: list[dict] = []
+    if not REPORT_DIR.is_dir():
+        raise SystemExit(f"找不到報告目錄：{REPORT_DIR}")
+    for path in sorted(REPORT_DIR.glob("*.txt")):
+        m = FNAME_RE.match(path.name)
+        if not m:
+            continue
+        iso = m.group("date")
+        edition_key = m.group("edition")
+        meta = EDITIONS[edition_key]
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        title, lede, body = split_title_lede(text, iso, edition_key, meta)
+        slug = f"{iso}-{meta['slug']}"
+        reports.append(
+            {
+                "iso": iso,
+                "edition": meta["label"],
+                "series": meta["series"],
+                "rank": meta["rank"],
+                "slug": slug,
+                "filename": f"{slug}.html",
+                "title": title,
+                "lede": lede,
+                "body": body,
+                "source_name": path.name,
+            }
+        )
+    reports.sort(key=lambda r: (r["iso"], r["rank"]), reverse=True)
+    return reports
+
+
+def _skip_blank(lines: list[str], i: int) -> int:
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    return i
+
+
+def _is_marker(line: str) -> bool:
+    return line.strip() in ("## 標題與導語", "## 導言")
+
+
+def split_title_lede(text: str, iso: str, edition_key: str, meta: dict) -> tuple[str, str, str]:
+    lines = text.split("\n")
+    title = ""
+    lede = ""
+    i = _skip_blank(lines, 0)
+
+    def take_title(idx: int) -> int:
+        nonlocal title
+        if idx < len(lines) and "《深挖洞》" in lines[idx]:
+            title = lines[idx].strip().lstrip("#").strip()
+            return idx + 1
+        return idx
+
+    if i < len(lines) and _is_marker(lines[i]):
+        i = _skip_blank(lines, i + 1)
+    i = take_title(i)
+    i = _skip_blank(lines, i)
+    # A canonical title may be followed by the canvas marker and a richer title
+    if i < len(lines) and _is_marker(lines[i]):
+        i = _skip_blank(lines, i + 1)
+        i = take_title(i)
+        i = _skip_blank(lines, i)
+
+    lede_parts: list[str] = []
+    while i < len(lines):
+        candidate = lines[i].strip()
+        if not candidate:
+            i += 1
+            if lede_parts:
+                break
+            continue
+        if candidate.startswith("（資料截至") or candidate.startswith("【本期") or candidate.startswith("【相較"):
+            break
+        if candidate.startswith("## "):
+            # Topical heading used as a standfirst, e.g. 12/4 早報
+            if not lede_parts and not candidate.startswith("## 一") and "選題熱度" not in candidate and "記者" not in candidate:
+                lede_parts.append(candidate[3:].strip())
+                i += 1
+            break
+        if candidate.startswith("#"):
+            break
+        lede_parts.append(candidate)
+        i += 1
+        # Keep a following parenthetical 附 line with the lede
+        nxt = _skip_blank(lines, i)
+        if nxt < len(lines) and lines[nxt].strip().startswith("（附"):
+            lede_parts.append(lines[nxt].strip())
+            i = nxt + 1
+        break
+    lede = " ".join(lede_parts)
+    start = i
+    if not title:
+        if meta["series"] == "b":
+            extra = "（首期）" if iso == "2026-12-04" else ""
+            title = f"《深挖洞》中國熱門事件深度報導｜{display_date(iso)}{extra}"
+        else:
+            title = f"《深挖洞》中國高層動向｜{display_date(iso)} {meta['label']}"
+    body = "\n".join(lines[start:]).lstrip("\n")
+    return title, lede, body
+
+
+def linkify(escaped: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        url = m.group(0)
+        trail = ""
+        while url and url[-1] in TRAIL_PUNCT:
+            trail = url[-1] + trail
+            url = url[:-1]
+        if not url:
+            return m.group(0)
+        href = url
+        return f'<a href="{href}" rel="noopener noreferrer" target="_blank">{url}</a>{html.escape(trail)}'
+
+    return URL_RE.sub(repl, escaped)
+
+
+def render_body(body: str) -> str:
+    chunks: list[str] = []
+    for raw in body.split("\n"):
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        stripped = line.strip()
+        if stripped.startswith("### "):
+            chunks.append(f"<h3>{linkify(html.escape(stripped[4:]))}</h3>")
+        elif stripped.startswith("## "):
+            chunks.append(f"<h2>{linkify(html.escape(stripped[3:]))}</h2>")
+        else:
+            chunks.append(f"<p>{linkify(html.escape(line))}</p>")
+    return "\n".join(chunks)
+
+
+def page_shell(title: str, body: str, description: str = "") -> str:
+    desc = description or "《深挖洞》中國報告公開鏡像：中國高層動向與中國熱門事件深度報導。"
+    return f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)}</title>
+  <meta name="description" content="{html.escape(desc)}">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+{body}
+</body>
+</html>
+"""
+
+
+def render_index(reports: list[dict]) -> str:
+    def section(series: str) -> str:
+        items = [r for r in reports if r["series"] == series]
+        lis = []
+        for r in items:
+            excerpt = r["lede"] or ""
+            if not excerpt:
+                # first non-heading paragraph as a short cue, not a substitute lede
+                for raw in r["body"].split("\n"):
+                    s = raw.strip()
+                    if not s or s.startswith("#") or s.startswith("（資料截至"):
+                        continue
+                    excerpt = s
+                    break
+            if len(excerpt) > 120:
+                excerpt = excerpt[:117] + "…"
+            lede_html = f'<p class="excerpt">{html.escape(excerpt)}</p>' if excerpt else ""
+            lis.append(
+                f"""        <li>
+          <a href="{html.escape(r["filename"])}">
+            <div class="meta"><time datetime="{r["iso"]}">{display_date(r["iso"])} {weekday_zh(r["iso"])}</time><span class="edition">{html.escape(r["edition"])}</span></div>
+            <h3>{html.escape(r["title"])}</h3>
+            {lede_html}
+          </a>
+        </li>"""
+            )
+        return f"""    <section class="series" id="series-{series}">
+      <h2>{SERIES_NAME[series]}</h2>
+      <p class="count">共 {len(items)} 期，新到舊。</p>
+      <ul class="issues">
+{chr(10).join(lis)}
+      </ul>
+    </section>"""
+
+    body = f"""  <header class="masthead">
+    <p class="kicker">《深挖洞》</p>
+    <h1>中國報告入口</h1>
+    <p class="standfirst">兩個獨立系列。中國高層動向每日早報與晚報；中國熱門事件深度報導每日一期。全文按新到舊排列。</p>
+  </header>
+  <main class="home">
+{section("a")}
+{section("b")}
+  </main>
+  <footer>
+    <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
+  </footer>
+"""
+    return page_shell("中國報告入口", body)
+
+
+def render_issue(report: dict, prev_r: dict | None, next_r: dict | None) -> str:
+    """prev_r = newer, next_r = older, within the same series."""
+    nav_bits = ['<a href="index.html">返回中國報告入口</a>']
+    if prev_r:
+        nav_bits.append(f'<a href="{html.escape(prev_r["filename"])}" rel="prev">較新一期</a>')
+    if next_r:
+        nav_bits.append(f'<a href="{html.escape(next_r["filename"])}" rel="next">較舊一期</a>')
+    nav = " · ".join(nav_bits)
+    lede_html = f'<p class="standfirst">{html.escape(report["lede"])}</p>' if report["lede"] else ""
+    body = f"""  <header class="masthead compact">
+    <p class="kicker"><a href="index.html">中國報告入口</a> · 《深挖洞》</p>
+    <p class="meta"><time datetime="{report["iso"]}">{display_date(report["iso"])} {weekday_zh(report["iso"])}</time><span class="edition">{html.escape(report["edition"])}</span><span class="series-name">{html.escape(SERIES_NAME[report["series"]])}</span></p>
+    <h1>{html.escape(report["title"])}</h1>
+    {lede_html}
+  </header>
+  <main class="article">
+    <article>
+{render_body(report["body"])}
+    </article>
+  </main>
+  <nav class="pager" aria-label="期數導覽">{nav}</nav>
+  <footer>
+    <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
+  </footer>
+"""
+    desc = report["lede"] or report["title"]
+    return page_shell(report["title"], body, desc)
+
+
+CSS = """/* 中國報告入口 — mobile-first, CJK reading */
+:root {
+  --bg: #f3efe6;
+  --paper: #fbf8f1;
+  --ink: #1c1914;
+  --muted: #5c574c;
+  --rule: #d5cdbb;
+  --accent: #8f1d1d;
+  --link: #7a1a1a;
+  --card: #fffcf6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161410;
+    --paper: #1c1914;
+    --ink: #f3eee4;
+    --muted: #b4ad9e;
+    --rule: #3a342c;
+    --accent: #e07070;
+    --link: #e88a8a;
+    --card: #221e18;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto;
+  max-width: 42rem;
+  padding: 1.25rem 1.15rem 3.5rem;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Noto Sans TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+  font-size: 17px;
+  line-height: 1.85;
+}
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { color: var(--accent); }
+.masthead { border-bottom: 3px solid var(--ink); padding-bottom: 1.25rem; margin-bottom: 1.75rem; }
+.masthead.compact { border-bottom-width: 2px; margin-bottom: 1.4rem; padding-bottom: 1rem; }
+.kicker {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  letter-spacing: 0.18em;
+  font-size: 0.82rem;
+  color: var(--accent);
+  margin: 0 0 0.35rem;
+}
+.kicker a { color: inherit; text-decoration: none; }
+h1 {
+  font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  font-weight: 700;
+  font-size: 1.85rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  margin: 0.15rem 0 0.7rem;
+}
+.masthead .standfirst, p.standfirst {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.98rem;
+  line-height: 1.7;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0 0 0.55rem;
+}
+.edition {
+  display: inline-block;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 0 0.4rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+}
+.series-name { color: var(--muted); }
+
+.series { margin-bottom: 2.4rem; }
+.series h2, article h2 {
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1.25rem;
+  letter-spacing: 0.06em;
+  margin: 0 0 0.3rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+}
+.series .count { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.9rem; }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues li { margin: 0 0 0.75rem; }
+.issues a {
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  padding: 0.85rem 1rem 0.95rem;
+  text-decoration: none;
+  color: inherit;
+}
+.issues a:hover { border-color: var(--accent); }
+.issues h3 {
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0 0 0.35rem;
+}
+.issues .excerpt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+article h2 { margin: 1.6rem 0 0.7rem; }
+article h3 {
+  font-size: 1.05rem;
+  margin: 1.2rem 0 0.5rem;
+  font-weight: 700;
+}
+article p {
+  margin: 0 0 0.95em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.pager {
+  margin: 2.2rem 0 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.95rem;
+}
+footer {
+  margin-top: 1.5rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+footer p { margin: 0; }
+
+@media (max-width: 420px) {
+  body { font-size: 16px; padding: 1rem 0.9rem 3rem; }
+  h1 { font-size: 1.55rem; }
+}
+"""
+
+
+def write_site(reports: list[dict]) -> list[Path]:
+    written: list[Path] = []
+    # Remove previously generated issue pages so deleted reports disappear
+    for old in SITE_DIR.glob("20*-*-*.html"):
+        old.unlink()
+
+    index_path = SITE_DIR / "index.html"
+    index_path.write_text(render_index(reports), encoding="utf-8")
+    written.append(index_path)
+
+    by_series: dict[str, list[dict]] = {"a": [], "b": []}
+    for r in reports:
+        by_series[r["series"]].append(r)
+
+    for series, items in by_series.items():
+        for i, r in enumerate(items):
+            newer = items[i - 1] if i > 0 else None
+            older = items[i + 1] if i + 1 < len(items) else None
+            path = SITE_DIR / r["filename"]
+            path.write_text(render_issue(r, newer, older), encoding="utf-8")
+            written.append(path)
+
+    css_path = SITE_DIR / "styles.css"
+    css_path.write_text(CSS, encoding="utf-8")
+    written.append(css_path)
+
+    nojekyll = SITE_DIR / ".nojekyll"
+    nojekyll.write_text("", encoding="utf-8")
+    written.append(nojekyll)
+    return written
+
+
+def main() -> None:
+    reports = load_reports()
+    if not reports:
+        raise SystemExit(f"在 {REPORT_DIR} 沒有找到符合 YYYY-MM-DD-早報|午報|晚報|熱門事件.txt 的檔案")
+    written = write_site(reports)
+    print(f"已產生 {len(reports)} 期，寫入 {len(written)} 個檔案：")
+    for r in reports:
+        series = SERIES_NAME[r["series"]]
+        print(f"  {r['iso']} {r['edition']}  [{series}]  -> {r['filename']}")
+
+
+if __name__ == "__main__":
+    main()
