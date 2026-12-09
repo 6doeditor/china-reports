@@ -313,11 +313,11 @@ def render_issue(report: dict) -> str:
   <main class="article">
     <article>
 {render_body(report["body"])}
+{"" if "https://6doeditor.github.io/china-reports/" in report["body"] else fixed_urls_html()}
     </article>
   </main>
   <nav class="pager" aria-label="導覽">{nav} · <a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></nav>
   <footer>
-    {fixed_urls_html()}
     <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
     {cross_link_html()}
   </footer>
