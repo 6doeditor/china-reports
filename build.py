@@ -254,6 +254,18 @@ def cross_link_html() -> str:
     return f'<p class="cross-link"><a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></p>'
 
 
+def fixed_urls_html() -> str:
+    a = "https://6doeditor.github.io/china-reports/"
+    b = "https://6doeditor.github.io/china-hot-events/"
+    return (
+        '<div class="fixed-urls">'
+        "<p>固定網址（任何人可閱讀，每期在原址更新）：</p>"
+        f'<p>中國高層動向：<a href="{a}">{a}</a></p>'
+        f'<p>中國熱門事件深度報導：<a href="{b}">{b}</a></p>'
+        "</div>"
+    )
+
+
 def render_index(reports: list[dict]) -> str:
     lis = []
     for r in reports:
@@ -305,6 +317,7 @@ def render_issue(report: dict) -> str:
   </main>
   <nav class="pager" aria-label="導覽">{nav} · <a href="{html.escape(CROSS_URL)}">{html.escape(CROSS_LABEL)}</a></nav>
   <footer>
+    {fixed_urls_html()}
     <p>公開唯讀鏡像。文中時間除另註外，以美東時間為準。</p>
     {cross_link_html()}
   </footer>
@@ -459,6 +472,9 @@ footer {
 footer p { margin: 0 0 0.35rem; }
 footer p:last-child { margin-bottom: 0; }
 .cross-link { margin-top: 0.85rem; font-size: 0.92rem; }
+.fixed-urls { margin: 0 0 0.85rem; }
+.fixed-urls p { margin: 0 0 0.25rem; }
+.fixed-urls a { color: var(--link); overflow-wrap: anywhere; }
 .cross-link a { color: var(--link); }
 
 @media (max-width: 420px) {

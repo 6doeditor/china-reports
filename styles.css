@@ -143,6 +143,9 @@ footer {
 footer p { margin: 0 0 0.35rem; }
 footer p:last-child { margin-bottom: 0; }
 .cross-link { margin-top: 0.85rem; font-size: 0.92rem; }
+.fixed-urls { margin: 0 0 0.85rem; }
+.fixed-urls p { margin: 0 0 0.25rem; }
+.fixed-urls a { color: var(--link); overflow-wrap: anywhere; }
 .cross-link a { color: var(--link); }
 
 @media (max-width: 420px) {
