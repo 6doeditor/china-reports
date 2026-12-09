@@ -199,19 +199,96 @@ def linkify(escaped: str) -> str:
     return URL_RE.sub(repl, escaped)
 
 
+def _youtube_id(url: str) -> str:
+    m = re.search(r"(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/embed/)([A-Za-z0-9_-]{6,})", url)
+    return m.group(1) if m else ""
+
+
+def _media_link(label: str, url: str) -> str:
+    safe = html.escape(url, quote=True)
+    return f'<p class="media-url">{html.escape(label)}<a href="{safe}" rel="noopener noreferrer" target="_blank">{html.escape(url)}</a></p>'
+
+
+def render_media_block(kind: str, caption: str, fields: list[tuple[str, str]]) -> str:
+    locals_ = [v for k, v in fields if k == "本地檔"]
+    images = [v for k, v in fields if k == "圖片網址"]
+    videos = [v for k, v in fields if k == "影片網址"]
+    sources = [v for k, v in fields if k == "來源網址"]
+    parts = ['<figure class="article-media">']
+    if caption:
+        parts.append(f"<figcaption>{html.escape(caption)}</figcaption>")
+    if kind == "image":
+        shown = locals_ or images
+        for i, src in enumerate(shown):
+            alt = html.escape(caption or "配圖")
+            parts.append(f'<img src="{html.escape(src, quote=True)}" alt="{alt}" loading="lazy">')
+        for url in images:
+            parts.append(_media_link("圖片網址：", url))
+    else:
+        poster = locals_[0] if locals_ else ""
+        for url in videos:
+            yid = _youtube_id(url)
+            if yid:
+                parts.append(
+                    '<div class="video-frame"><iframe src="https://www.youtube.com/embed/'
+                    + html.escape(yid, quote=True)
+                    + '" title="'
+                    + html.escape(caption or "影片", quote=True)
+                    + '" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>'
+                )
+            else:
+                poster_attr = f' poster="{html.escape(poster, quote=True)}"' if poster else ""
+                parts.append(
+                    f'<video controls preload="metadata"{poster_attr} src="{html.escape(url, quote=True)}"></video>'
+                )
+            parts.append(_media_link("影片網址：", url))
+        if not videos and poster:
+            parts.append(f'<img src="{html.escape(poster, quote=True)}" alt="{html.escape(caption or "影片畫面")}" loading="lazy">')
+    for url in sources:
+        parts.append(_media_link("來源網址：", url))
+    parts.append("</figure>")
+    return "\n".join(parts)
+
+
 def render_body(body: str) -> str:
     chunks: list[str] = []
-    for raw in body.split("\n"):
-        line = raw.rstrip()
-        if not line.strip():
-            continue
+    lines = body.split("\n")
+    i = 0
+    while i < len(lines):
+        line = lines[i].rstrip()
         stripped = line.strip()
+        if not stripped:
+            i += 1
+            continue
+        if stripped.startswith("【配圖】") or stripped.startswith("【影片】"):
+            kind = "image" if stripped.startswith("【配圖】") else "video"
+            caption = stripped[4:].strip()
+            fields: list[tuple[str, str]] = []
+            i += 1
+            while i < len(lines):
+                nxt = lines[i].strip()
+                if not nxt:
+                    i += 1
+                    break
+                matched = False
+                for key in ("本地檔", "圖片網址", "影片網址", "來源網址"):
+                    prefix = key + "："
+                    if nxt.startswith(prefix):
+                        fields.append((key, nxt[len(prefix):].strip()))
+                        matched = True
+                        break
+                if not matched:
+                    break
+                i += 1
+            chunks.append(render_media_block(kind, caption, fields))
+            continue
         if stripped.startswith("### "):
             chunks.append(f"<h3>{linkify(html.escape(stripped[4:]))}</h3>")
         elif stripped.startswith("## "):
             chunks.append(f"<h2>{linkify(html.escape(stripped[3:]))}</h2>")
         else:
             chunks.append(f"<p>{linkify(html.escape(line))}</p>")
+        i += 1
     return "\n".join(chunks)
 
 
@@ -472,6 +549,14 @@ footer {
 footer p { margin: 0 0 0.35rem; }
 footer p:last-child { margin-bottom: 0; }
 .cross-link { margin-top: 0.85rem; font-size: 0.92rem; }
+
+.article-media { margin: 0.4rem 0 1.2rem; padding: 0.7rem 0 0.2rem; }
+.article-media figcaption { font-size: 0.92rem; color: var(--muted); margin: 0 0 0.45rem; }
+.article-media img, .article-media video { display: block; width: 100%; height: auto; margin: 0 0 0.55rem; background: #000; }
+.video-frame { position: relative; width: 100%; padding-top: 56.25%; margin: 0 0 0.55rem; background: #000; }
+.video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.media-url { font-size: 0.86rem; margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+
 .fixed-urls { margin: 0 0 0.85rem; }
 .fixed-urls p { margin: 0 0 0.25rem; }
 .fixed-urls a { color: var(--link); overflow-wrap: anywhere; }
