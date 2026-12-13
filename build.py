@@ -209,6 +209,32 @@ def _media_link(label: str, url: str) -> str:
     return f'<p class="media-url">{html.escape(label)}<a href="{safe}" rel="noopener noreferrer" target="_blank">{html.escape(url)}</a></p>'
 
 
+VIDEO_EXTS = (".mp4", ".webm", ".m3u8", ".mov", ".m4v", ".ogv")
+MEDIA_PROBLEMS: list[str] = []
+
+
+def _is_direct_video(url: str) -> bool:
+    m = re.match(r"^https?://[^?#]+", url.strip())
+    return bool(m) and m.group(0).lower().endswith(VIDEO_EXTS)
+
+
+def _local_exists(rel: str) -> bool:
+    rel = rel.strip()
+    if not rel or rel.startswith(("http://", "https://", "/")) or ".." in rel:
+        return False
+    p = SITE_DIR / rel
+    return p.is_file() and p.stat().st_size > 0
+
+
+def _local_video_for(poster: str) -> str:
+    """同名 .mp4（與縮圖同檔名）存在於 media/ 時，優先使用站內託管的影片，避免 X 對 github.io 的防盜鏈 403。"""
+    if poster and poster.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+        cand = poster.rsplit(".", 1)[0] + ".mp4"
+        if _local_exists(cand):
+            return cand
+    return ""
+
+
 def render_media_block(kind: str, caption: str, fields: list[tuple[str, str]]) -> str:
     locals_ = [v for k, v in fields if k == "本地檔"]
     images = [v for k, v in fields if k == "圖片網址"]
@@ -217,17 +243,29 @@ def render_media_block(kind: str, caption: str, fields: list[tuple[str, str]]) -
     parts = ['<figure class="article-media">']
     if caption:
         parts.append(f"<figcaption>{html.escape(caption)}</figcaption>")
+    alt = html.escape(caption or "配圖", quote=True)
     if kind == "image":
-        shown = locals_ or images
-        for i, src in enumerate(shown):
-            alt = html.escape(caption or "配圖")
-            parts.append(f'<img src="{html.escape(src, quote=True)}" alt="{alt}" loading="lazy">')
+        shown: list[str] = []
+        for src in locals_:
+            if _local_exists(src):
+                shown.append(src)
+            else:
+                MEDIA_PROBLEMS.append(f"缺少本地圖片：{src}")
+        if not shown:
+            shown = [u for u in images if u.startswith("https://")]
+        for src in shown:
+            parts.append(f'<img src="{html.escape(src, quote=True)}" alt="{alt}" loading="lazy" referrerpolicy="no-referrer">')
         for url in images:
             parts.append(_media_link("圖片網址：", url))
     else:
-        poster = locals_[0] if locals_ else ""
+        poster = next((v for v in locals_ if _local_exists(v)), "")
+        for v in locals_:
+            if not _local_exists(v):
+                MEDIA_PROBLEMS.append(f"缺少本地縮圖：{v}")
+        poster_attr = f' poster="{html.escape(poster, quote=True)}"' if poster else ""
         for url in videos:
             yid = _youtube_id(url)
+            local_mp4 = _local_video_for(poster)
             if yid:
                 parts.append(
                     '<div class="video-frame"><iframe src="https://www.youtube.com/embed/'
@@ -236,14 +274,24 @@ def render_media_block(kind: str, caption: str, fields: list[tuple[str, str]]) -
                     + html.escape(caption or "影片", quote=True)
                     + '" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>'
                 )
-            else:
-                poster_attr = f' poster="{html.escape(poster, quote=True)}"' if poster else ""
+            elif local_mp4:
                 parts.append(
-                    f'<video controls preload="metadata"{poster_attr} src="{html.escape(url, quote=True)}"></video>'
+                    f'<video controls playsinline preload="metadata"{poster_attr} src="{html.escape(local_mp4, quote=True)}"></video>'
+                )
+            elif _is_direct_video(url):
+                parts.append(
+                    f'<video controls playsinline preload="metadata" referrerpolicy="no-referrer"{poster_attr} src="{html.escape(url, quote=True)}"></video>'
+                )
+            else:
+                # 網頁網址（如 x.com 貼文）無法直接播放：顯示縮圖與明顯的前往按鈕，不產生壞掉的 <video>
+                if poster:
+                    parts.append(f'<img src="{html.escape(poster, quote=True)}" alt="{alt}" loading="lazy">')
+                parts.append(
+                    f'<p class="video-go"><a class="video-btn" href="{html.escape(url, quote=True)}" rel="noopener noreferrer" target="_blank">前往原貼文觀看影片</a></p>'
                 )
             parts.append(_media_link("影片網址：", url))
         if not videos and poster:
-            parts.append(f'<img src="{html.escape(poster, quote=True)}" alt="{html.escape(caption or "影片畫面")}" loading="lazy">')
+            parts.append(f'<img src="{html.escape(poster, quote=True)}" alt="{alt}" loading="lazy">')
     for url in sources:
         parts.append(_media_link("來源網址：", url))
     parts.append("</figure>")
@@ -555,7 +603,7 @@ footer p:last-child { margin-bottom: 0; }
 .article-media img, .article-media video { display: block; width: 100%; height: auto; margin: 0 0 0.55rem; background: #000; }
 .video-frame { position: relative; width: 100%; padding-top: 56.25%; margin: 0 0 0.55rem; background: #000; }
 .video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.media-url { font-size: 0.86rem; margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.video-go { margin: 0 0 0.55rem; }\n.video-btn { display: inline-block; padding: 0.55rem 1rem; background: var(--link); color: #fff !important; border-radius: 6px; text-decoration: none; font-weight: 600; }\n.media-url { font-size: 0.86rem; margin: 0 0 0.2rem; overflow-wrap: anywhere; }
 
 .fixed-urls { margin: 0 0 0.85rem; }
 .fixed-urls p { margin: 0 0 0.25rem; }
@@ -599,6 +647,10 @@ def main() -> None:
     if not reports:
         raise SystemExit(f"在 {REPORT_DIR} 沒有找到符合條件的報告檔")
     written = write_site(reports)
+    if MEDIA_PROBLEMS:
+        for msg in sorted(set(MEDIA_PROBLEMS)):
+            print("警告：" + msg)
+        raise SystemExit("媒體檔缺失，已中止（請補齊 media/ 後重跑）。")
     print(f"{SITE_TITLE}：已產生 {len(reports)} 期（只保留最新一期），寫入 {len(written)} 個檔案：")
     for r in reports:
         print(f"  {r['iso']} {r['edition']}  [{SERIES_NAME[r['series']]}]  -> {r['filename']}")
