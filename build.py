@@ -298,6 +298,20 @@ def render_media_block(kind: str, caption: str, fields: list[tuple[str, str]]) -
     return "\n".join(parts)
 
 
+# 简体区块字样 -> 繁体内部键（保持对繁体旧报告的兼容）
+MEDIA_HEAD_MAP = {"【配图】": "【配圖】", "【配圖】": "【配圖】", "【影片】": "【影片】"}
+MEDIA_KEY_MAP = {
+    "本地档": "本地檔",
+    "本地檔": "本地檔",
+    "图片网址": "圖片網址",
+    "圖片網址": "圖片網址",
+    "影片网址": "影片網址",
+    "影片網址": "影片網址",
+    "来源网址": "來源網址",
+    "來源網址": "來源網址",
+}
+
+
 def render_body(body: str) -> str:
     chunks: list[str] = []
     lines = body.split("\n")
@@ -308,8 +322,9 @@ def render_body(body: str) -> str:
         if not stripped:
             i += 1
             continue
-        if stripped.startswith("【配圖】") or stripped.startswith("【影片】"):
-            kind = "image" if stripped.startswith("【配圖】") else "video"
+        head = stripped[:4]
+        if head in MEDIA_HEAD_MAP:
+            kind = "image" if MEDIA_HEAD_MAP[head] == "【配圖】" else "video"
             caption = stripped[4:].strip()
             fields: list[tuple[str, str]] = []
             i += 1
@@ -319,10 +334,10 @@ def render_body(body: str) -> str:
                     i += 1
                     break
                 matched = False
-                for key in ("本地檔", "圖片網址", "影片網址", "來源網址"):
+                for key, canon in MEDIA_KEY_MAP.items():
                     prefix = key + "："
                     if nxt.startswith(prefix):
-                        fields.append((key, nxt[len(prefix):].strip()))
+                        fields.append((canon, nxt[len(prefix):].strip()))
                         matched = True
                         break
                 if not matched:
